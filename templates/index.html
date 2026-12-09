@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <title>نظام فحص المخزون السريع</title>
+  <style>
+    body { font-family: Tahoma, Arial; background: #eef2f5; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; }
+    .card { background: #fff; padding: 30px; border-radius: 12px; box-shadow: 0 6px 20px rgba(0,0,0,0.09); width: 400px; }
+    h2 { text-align: center; color: #2c3e50; margin-top: 0; margin-bottom: 20px; }
+    label { display: block; margin-bottom: 8px; color: #555; font-size: 15px; font-weight: bold; }
+    input { width: 100%; padding: 12px; margin-bottom: 15px; font-size: 18px; border: 1px solid #ccc; border-radius: 6px; box-sizing: border-box; text-align: center; }
+    input:focus { border-color: #007bff; outline: none; }
+    button { width: 100%; padding: 12px; font-size: 16px; background: #007bff; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-weight: bold; }
+    button:hover { background: #0056b3; }
+    .btn-logout { background: #6c757d; margin-top: 15px; font-size: 13px; padding: 9px; }
+    .btn-logout:hover { background: #5a6268; }
+    .badge { background: #e7f1ff; color: #0056b3; padding: 6px 14px; border-radius: 20px; font-size: 14px; font-weight: bold; display: inline-block; margin-bottom: 15px; unicode-bidi: plaintext; }
+    #loginError { color: #dc3545; text-align: center; margin-bottom: 10px; font-size: 14px; unicode-bidi: plaintext; }
+    #result { margin-top: 20px; padding: 15px; border-radius: 8px; background: #f8f9fa; border: 1px solid #e9ecef; text-align: center; display: none; unicode-bidi: plaintext; }
+  </style>
+</head>
+<body>
+
+<!-- شاشة 1: الدخول برقم الصيدلية فقط -->
+<div class="card" id="loginView">
+  <h2>دخول نظام المخزون</h2>
+  <div id="loginError" dir="auto"></div>
+  
+  <label>رقم الصيدلية (Store ID)</label>
+  <input type="text" id="storeCode" placeholder="مثال: 66" autofocus>
+  
+  <button id="loginBtn" onclick="doLogin()">دخول</button>
+</div>
+
+<!-- شاشة 2: البحث عن الأصناف -->
+<div class="card" id="searchView" style="display: none;">
+  <div style="text-align: center;">
+    <span class="badge" id="activeStoreBadge" dir="auto">الصيدلية: P066</span>
+  </div>
+  <h2>فحص رصيد الأصناف</h2>
+  
+  <input type="text" id="itemCode" style="font-weight: bold; border: 2px solid #007bff;" placeholder="اكتب كود الصنف واضغط Enter">
+  <button onclick="checkStock()">بحث</button>
+  
+  <div id="result" dir="auto"></div>
+  
+  <button class="btn-logout" onclick="doLogout()">تغيير رقم الصيدلية</button>
+</div>
+
+<script>
+async function doLogin() {
+  const storeCode = document.getElementById('storeCode').value.trim();
+  const errDiv = document.getElementById('loginError');
+  const btn = document.getElementById('loginBtn');
+
+  errDiv.innerText = '';
+  btn.disabled = true;
+  btn.innerText = 'جاري الدخول...';
+
+  try {
+    const res = await fetch('/api/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ storeCode })
+    });
+    const data = await res.json();
+
+    if (data.success) {
+      document.getElementById('loginView').style.display = 'none';
+      document.getElementById('searchView').style.display = 'block';
+      document.getElementById('activeStoreBadge').innerText = `الصيدلية الحالية: ${data.store}`;
+      document.getElementById('itemCode').focus();
+    } else {
+      errDiv.innerText = data.message;
+    }
+  } catch (e) {
+    errDiv.innerText = 'تعذر الاتصال بالسيرفر المحلي';
+  } finally {
+    btn.disabled = false;
+    btn.innerText = 'دخول';
+  }
+}
+
+async function checkStock() {
+  const itemCode = document.getElementById('itemCode').value.trim();
+  const resDiv = document.getElementById('result');
+  if (!itemCode) return;
+
+  resDiv.style.display = 'block';
+  resDiv.innerHTML = 'جاري البحث...';
+
+  try {
+    const res = await fetch('/api/check', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ itemCode })
+    });
+    const data = await res.json();
+
+    if (data.needLogin) {
+      doLogout();
+      return;
+    }
+
+    if (data.Success) {
+      resDiv.innerHTML = `
+        <div dir="auto" style="color:#495057; font-size:15px; margin-bottom:10px; unicode-bidi:plaintext;">${data.Description || 'بدون اسم'}</div>
+        <div style="font-size:16px;">الرصيد المتاح: <span style="color:#198754; font-size:28px; font-weight:bold;">${data.StockQuantity}</span></div>
+      `;
+    } else {
+      resDiv.innerHTML = `<span dir="auto" style="color:#dc3545; font-weight:bold; unicode-bidi:plaintext;">${data.ErrorMessage || 'الصنف غير موجود'}</span>`;
+    }
+  } catch (e) {
+    resDiv.innerHTML = `<span style="color:#dc3545;">خطأ في الاتصال</span>`;
+  }
+
+  document.getElementById('itemCode').select();
+}
+
+async function doLogout() {
+  await fetch('/api/logout', { method: 'POST' });
+  document.getElementById('searchView').style.display = 'none';
+  document.getElementById('loginView').style.display = 'block';
+  document.getElementById('result').style.display = 'none';
+  document.getElementById('itemCode').value = '';
+  document.getElementById('storeCode').select();
+}
+
+document.getElementById('storeCode').addEventListener('keypress', (e) => { if (e.key === 'Enter') doLogin(); });
+document.getElementById('itemCode').addEventListener('keypress', (e) => { if (e.key === 'Enter') checkStock(); });
+</script>
+
+</body>
+</html>
